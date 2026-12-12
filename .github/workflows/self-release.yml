@@ -1,0 +1,33 @@
+name: self-release
+
+on:
+  push:
+    branches: [main]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  prepare:
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    uses: $/.github/workflows/prepare-issue.yml
+    with:
+      paths: &paths |
+        .github/actions
+        :(exclude).github/actions/plan/plan.test.mjs
+        .github/workflows/prepare-issue.yml
+        .github/workflows/create-release.yml
+  publish:
+    if: github.event_name == 'issue_comment'
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: read
+    uses: $/.github/workflows/create-release.yml
+    with:
+      paths: *paths

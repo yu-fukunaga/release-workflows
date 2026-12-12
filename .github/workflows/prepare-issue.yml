@@ -1,0 +1,118 @@
+name: prepare-issue
+
+# Issue mode: collects unreleased changes in a "Next release" issue.
+on:
+  workflow_call:
+    inputs:
+      component:
+        type: string
+        default: default
+      tag-prefix:
+        type: string
+        default: ""
+      paths:
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  issue:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    # Same group as create-release: a push during a release runs after the issue is closed.
+    concurrency:
+      group: release-${{ inputs.component }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Find the release issue
+        id: issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMPONENT: ${{ inputs.component }}
+        run: |
+          found=$(gh issue list --label "release-target:$COMPONENT" --author "app/github-actions" --state open --json number,labels,body --jq '.[0] // empty')
+          number=$(jq -r '.number' <<<"$found")
+          labels=$(jq -r '.labels[].name' <<<"$found")
+          # Last commit already judged, embedded in the body.
+          judged=$(jq -r '.body' <<<"$found" | grep -oE 'release-sha: [0-9a-f]{40}' | cut -d' ' -f2 || true)
+          # minor or major is final, so skip judging.
+          fixed=""
+          if grep -qx release:major <<<"$labels"; then
+            fixed=major
+          elif grep -qx release:minor <<<"$labels"; then
+            fixed=minor
+          fi
+          echo "number=$number" >>"$GITHUB_OUTPUT"
+          echo "fixed=$fixed" >>"$GITHUB_OUTPUT"
+          echo "judged=$judged" >>"$GITHUB_OUTPUT"
+      - id: plan
+        uses: $/.github/actions/plan
+        with:
+          tag-prefix: ${{ inputs.tag-prefix }}
+          paths: ${{ inputs.paths }}
+          token: ${{ github.token }}
+          bump: ${{ steps.issue.outputs.fixed }}
+          # With an issue, judge only commits after the last judged one (including runs that were cancelled).
+          # Without one, judge everything unreleased.
+          base-sha: ${{ steps.issue.outputs.judged }}
+      - name: Create or update the issue
+        if: steps.plan.outputs.should-release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMPONENT: ${{ inputs.component }}
+          PATHSPECS: ${{ inputs.paths }}
+          LATEST_TAG: ${{ steps.plan.outputs.latest-tag }}
+          NEXT_TAG: ${{ steps.plan.outputs.next-tag }}
+          NUMBER: ${{ steps.issue.outputs.number }}
+          FIXED: ${{ steps.issue.outputs.fixed }}
+          BUMP: ${{ steps.plan.outputs.bump }}
+        run: |
+          label="release-target:$COMPONENT"
+          mapfile -t pathspecs < <(grep . <<<"$PATHSPECS" || echo .)
+          {
+            if [[ -n "$LATEST_TAG" ]]; then
+              echo "The version is set by this issue's \`release:*\` label (latest: $LATEST_TAG)."
+            else
+              echo "This is the first release. It will be $NEXT_TAG, whatever the label."
+            fi
+            echo
+            # Break @ so it does not mention anyone.
+            git log --format='- %s (%h)' "${LATEST_TAG:+$LATEST_TAG..}HEAD" -- "${pathspecs[@]}" | sed 's/@/@<!-- -->/g'
+            echo
+            echo "To release, comment \`/release\` on this issue."
+            # The commit the label reflects: where the next judgment starts, and what /release checks.
+            echo
+            echo "<!-- release-sha: $(git rev-parse HEAD) -->"
+          } >body.md
+
+          # Put the component in the title so issues can be told apart in a monorepo.
+          title="Next release"
+          if [[ "$COMPONENT" != default ]]; then
+            title+=": $COMPONENT"
+          fi
+
+          # Fixed colors and descriptions, since --force overwrites them every time.
+          gh label create "$label" --force --color ededed --description "Release issue for $COMPONENT"
+          gh label create release:patch --force --color 0e8a16 --description "Next release bumps patch"
+          gh label create release:minor --force --color fbca04 --description "Next release bumps minor"
+          gh label create release:major --force --color d93f0b --description "Next release bumps major"
+          if [[ -z "$NUMBER" ]]; then
+            gh issue create --label "$label" --label "release:$BUMP" --title "$title" --body-file body.md
+          else
+            args=(--title "$title" --body-file body.md)
+            # Keep a minor or major set by hand. From patch, only go up.
+            if [[ -z "$FIXED" ]]; then
+              args+=(--add-label "release:$BUMP")
+              [[ "$BUMP" == minor ]] && args+=(--remove-label release:patch)
+            fi
+            gh issue edit "$NUMBER" "${args[@]}"
+          fi
