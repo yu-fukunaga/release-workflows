@@ -1,0 +1,46 @@
+name: plan
+description: Decide whether a release is needed and which version comes next.
+
+inputs:
+  tag-prefix:
+    description: Tag prefix, e.g. "server/". Empty for plain vX.Y.Z.
+    default: ""
+  paths:
+    description: Git pathspecs that make up the release target, one per line.
+    default: ""
+  token:
+    description: Token that can read pull requests.
+    required: true
+  bump:
+    description: major, minor or patch. When set, commit messages are not inspected.
+    default: ""
+  base-sha:
+    description: Inspect only commits after this one (it is excluded). Empty means since the last tag.
+    default: ""
+
+outputs:
+  should-release:
+    description: '"true" when there is something to release.'
+    value: ${{ steps.plan.outputs.should-release }}
+  next-tag:
+    description: Tag to create next.
+    value: ${{ steps.plan.outputs.next-tag }}
+  latest-tag:
+    description: Latest existing tag, empty before the first release.
+    value: ${{ steps.plan.outputs.latest-tag }}
+  bump:
+    description: The bump used for the next tag.
+    value: ${{ steps.plan.outputs.bump }}
+
+runs:
+  using: composite
+  steps:
+    - id: plan
+      shell: bash
+      env:
+        TAG_PREFIX: ${{ inputs.tag-prefix }}
+        PATHSPECS: ${{ inputs.paths }}
+        GH_TOKEN: ${{ inputs.token }}
+        BUMP: ${{ inputs.bump }}
+        BASE_SHA: ${{ inputs.base-sha }}
+      run: node "$GITHUB_ACTION_PATH/plan.mjs"

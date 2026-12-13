@@ -1,0 +1,143 @@
+name: create-release
+
+on:
+  workflow_call:
+    inputs:
+      component:
+        type: string
+        default: default
+      tag-prefix:
+        type: string
+        default: ""
+      paths:
+        type: string
+        default: ""
+    outputs:
+      tag:
+        description: Released tag, empty when nothing was released.
+        value: ${{ jobs.release.outputs.tag }}
+
+permissions: {}
+
+jobs:
+  release:
+    # For issue_comment, accept only the owner's "/release" on this component's bot issue.
+    # Filtering here keeps other comments from taking the concurrency slot. Assumes a personal repository.
+    if: >-
+      github.event_name != 'issue_comment' ||
+        (!github.event.issue.pull_request &&
+        github.event.issue.state == 'open' &&
+        github.event.issue.user.login == 'github-actions[bot]' &&
+        contains(github.event.issue.labels.*.name, format('release-target:{0}', inputs.component)) &&
+        github.event.comment.author_association == 'OWNER' &&
+        github.event.comment.body == '/release')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: read
+    concurrency:
+      group: release-${{ inputs.component }}
+    outputs:
+      tag: ${{ steps.create.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - name: Check the commenter
+        if: github.event_name == 'issue_comment'
+        env:
+          ACTOR: ${{ github.event.comment.user.login }}
+          COMMENT: ${{ github.event.comment.id }}
+        run: |
+          permission=$(gh api "repos/$GH_REPO/collaborators/$ACTOR/permission" --jq .permission)
+          if [[ "$permission" != admin ]]; then
+            echo "::error::Only users with admin permission can run /release."
+            exit 1
+          fi
+          gh api "repos/$GH_REPO/issues/comments/$COMMENT/reactions" -f content=eyes >/dev/null
+      # Issue mode: the version comes only from the issue's label at the time of the comment.
+      - name: Read the bump from the issue
+        id: bump
+        if: github.event_name == 'issue_comment'
+        env:
+          LABELS: ${{ join(github.event.issue.labels.*.name, ',') }}
+        run: |
+          found=$(tr ',' '\n' <<<"$LABELS" | grep -xE 'release:(major|minor|patch)' || true)
+          count=$(grep -c . <<<"$found" || true)
+          if [[ "$count" != 1 ]]; then
+            reason="Add exactly one of release:patch, release:minor or release:major, then comment /release again (found $count)"
+            echo "::error::$reason"
+            echo "reason=$reason" >>"$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "bump=${found#release:}" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        uses: $/.github/actions/plan
+        with:
+          tag-prefix: ${{ inputs.tag-prefix }}
+          paths: ${{ inputs.paths }}
+          token: ${{ github.token }}
+          # Empty in merge mode, so commit messages decide.
+          bump: ${{ steps.bump.outputs.bump }}
+      # Make sure the label reflects the current main, so a /release right after a merge uses the right version.
+      - name: Check the issue is up to date
+        id: fresh
+        if: github.event_name == 'issue_comment' && steps.plan.outputs.should-release == 'true'
+        env:
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          judged=$(grep -oE 'release-sha: [0-9a-f]{40}' <<<"$BODY" | cut -d' ' -f2 || true)
+          if [[ "$judged" != "$GITHUB_SHA" ]]; then
+            reason="This issue is not up to date with main yet. Wait for it to update, then comment /release again"
+            echo "::error::$reason"
+            echo "reason=$reason" >>"$GITHUB_OUTPUT"
+            exit 1
+          fi
+      - id: create
+        if: steps.plan.outputs.should-release == 'true'
+        env:
+          TAG: ${{ steps.plan.outputs.next-tag }}
+          LATEST_TAG: ${{ steps.plan.outputs.latest-tag }}
+          PATHSPECS: ${{ inputs.paths }}
+        run: |
+          args=(--target "$GITHUB_SHA" --title "$TAG")
+          mapfile -t pathspecs < <(grep . <<<"$PATHSPECS" || true)
+          if [[ ${#pathspecs[@]} -gt 0 ]]; then
+            # Generated notes cover the whole repository and cannot be filtered by path.
+            # With paths, list the matching commits instead (for squash merges, "PR title (#number)").
+            {
+              # Break @ so it does not mention anyone.
+              git log --format='- %s' "${LATEST_TAG:+$LATEST_TAG..}HEAD" -- "${pathspecs[@]}" | sed 's/@/@<!-- -->/g'
+              if [[ -n "$LATEST_TAG" ]]; then
+                echo
+                echo "**Full Changelog**: $GITHUB_SERVER_URL/$GH_REPO/compare/$LATEST_TAG...$TAG"
+              fi
+            } >notes.md
+            args+=(--notes-file notes.md)
+          else
+            args+=(--generate-notes)
+            if [[ -n "$LATEST_TAG" ]]; then
+              args+=(--notes-start-tag "$LATEST_TAG")
+            fi
+          fi
+          url=$(gh release create "$TAG" "${args[@]}")
+          echo "tag=$TAG" >>"$GITHUB_OUTPUT"
+          if [[ -n "$ISSUE" ]]; then
+            gh issue close "$ISSUE" --comment "Released: $url"
+          fi
+      - name: Report that there is nothing to release
+        if: github.event_name == 'issue_comment' && steps.plan.outputs.should-release == 'false'
+        run: |
+          gh issue comment "$ISSUE" --body "Nothing to release: no changes since the latest tag."
+      - name: Report failure on the issue
+        if: failure() && github.event_name == 'issue_comment'
+        env:
+          REASON: ${{ steps.bump.outputs.reason || steps.fresh.outputs.reason }}
+        run: |
+          gh issue comment "$ISSUE" --body "${REASON:-Release failed}: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID"
