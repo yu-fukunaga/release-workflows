@@ -17,6 +17,8 @@ on:
         description: Released tag, empty when nothing was released.
         value: ${{ jobs.release.outputs.tag }}
 
+cache-mode: none
+
 permissions: {}
 
 jobs:
