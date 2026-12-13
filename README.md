@@ -30,7 +30,7 @@ The version is set by the `release:*` label on the "Next release" issue.
 - To pick a different version, change the label. `/release` fails unless there is exactly one.
 - `/release` also fails right after a merge, until the issue has been updated. Wait for the update and try again.
 - The issue also has a `release-target:<component>` label. The workflows use it to find their issue, so do not remove it.
-- The repository owner is assigned when the issue is created.
+- In a personal repository, the owner is assigned when the issue is created.
 
 ### Merge mode
 

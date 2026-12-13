@@ -77,6 +77,7 @@ jobs:
           NUMBER: ${{ steps.issue.outputs.number }}
           FIXED: ${{ steps.issue.outputs.fixed }}
           BUMP: ${{ steps.plan.outputs.bump }}
+          OWNER_TYPE: ${{ github.event.repository.owner.type }}
         run: |
           label="release-target:$COMPONENT"
           mapfile -t pathspecs < <(grep . <<<"$PATHSPECS" || echo .)
@@ -108,8 +109,11 @@ jobs:
           gh label create release:minor --force --color fbca04 --description "Next release bumps minor"
           gh label create release:major --force --color d93f0b --description "Next release bumps major"
           if [[ -z "$NUMBER" ]]; then
+            args=(--label "$label" --label "release:$BUMP" --title "$title" --body-file body.md)
             # Assign the owner only on creation, so a hand-removed assignee stays removed.
-            gh issue create --label "$label" --label "release:$BUMP" --assignee "$GITHUB_REPOSITORY_OWNER" --title "$title" --body-file body.md
+            # Only a user can be assigned; an organization would make the create fail.
+            [[ "$OWNER_TYPE" == User ]] && args+=(--assignee "$GITHUB_REPOSITORY_OWNER")
+            gh issue create "${args[@]}"
           else
             args=(--title "$title" --body-file body.md)
             # Keep a minor or major set by hand. From patch, only go up.
