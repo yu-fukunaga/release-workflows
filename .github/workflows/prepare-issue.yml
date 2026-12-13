@@ -108,7 +108,8 @@ jobs:
           gh label create release:minor --force --color fbca04 --description "Next release bumps minor"
           gh label create release:major --force --color d93f0b --description "Next release bumps major"
           if [[ -z "$NUMBER" ]]; then
-            gh issue create --label "$label" --label "release:$BUMP" --title "$title" --body-file body.md
+            # Assign the owner only on creation, so a hand-removed assignee stays removed.
+            gh issue create --label "$label" --label "release:$BUMP" --assignee "$GITHUB_REPOSITORY_OWNER" --title "$title" --body-file body.md
           else
             args=(--title "$title" --body-file body.md)
             # Keep a minor or major set by hand. From patch, only go up.
