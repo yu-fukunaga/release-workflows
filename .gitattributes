@@ -1,0 +1,2 @@
+# Count the code under .github/ in GitHub's language stats (Linguist vendors it by default).
+.github/** linguist-vendored=false

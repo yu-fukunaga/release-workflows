@@ -1,5 +1,9 @@
 # release-workflows
 
+[![CodeQL](https://github.com/yu-fukunaga/release-workflows/actions/workflows/codeql.yml/badge.svg)](https://github.com/yu-fukunaga/release-workflows/actions/workflows/codeql.yml)
+[![Release](https://img.shields.io/github/v/release/yu-fukunaga/release-workflows)](https://github.com/yu-fukunaga/release-workflows/releases/latest)
+[![License](https://img.shields.io/github/license/yu-fukunaga/release-workflows)](LICENSE)
+
 Reusable workflows that create tags and GitHub Releases.
 
 | Workflow | Role |
@@ -26,6 +30,7 @@ The version is set by the `release:*` label on the "Next release" issue.
 - To pick a different version, change the label. `/release` fails unless there is exactly one.
 - `/release` also fails right after a merge, until the issue has been updated. Wait for the update and try again.
 - The issue also has a `release-target:<component>` label. The workflows use it to find their issue, so do not remove it.
+- In a personal repository, the owner is assigned when the issue is created.
 
 ### Merge mode
 
