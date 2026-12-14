@@ -131,6 +131,10 @@ jobs:
           url=$(gh release create "$TAG" "${args[@]}")
           echo "tag=$TAG" >>"$GITHUB_OUTPUT"
           if [[ -n "$ISSUE" ]]; then
+            # Name the closed issue after its tag, so the history is not a row of "Next release".
+            # The release already exists here, so a failed rename must not fail the run.
+            gh issue edit "$ISSUE" --title "Release $TAG" >/dev/null ||
+              echo "::warning::Could not rename issue #$ISSUE"
             gh issue close "$ISSUE" --comment "Released: $url"
           fi
       - name: Report that there is nothing to release
