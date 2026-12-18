@@ -106,8 +106,8 @@ jobs:
           # Fixed colors and descriptions, since --force overwrites them every time.
           gh label create "$label" --force --color ededed --description "Release issue for $COMPONENT"
           gh label create release:patch --force --color 90caf9 --description "Next release bumps patch"
-          gh label create release:minor --force --color 42a5f5 --description "Next release bumps minor"
-          gh label create release:major --force --color 1565c0 --description "Next release bumps major"
+          gh label create release:minor --force --color 1e88e5 --description "Next release bumps minor"
+          gh label create release:major --force --color 0d47a1 --description "Next release bumps major"
           if [[ -z "$NUMBER" ]]; then
             args=(--label "$label" --label "release:$BUMP" --title "$title" --body-file body.md)
             # Assign the owner only on creation, so a hand-removed assignee stays removed.
